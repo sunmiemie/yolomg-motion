@@ -80,6 +80,8 @@ python -m pytest -q
 
 验收会拒绝 `source="detector"` 却标记 `detector_ran=false` 的矛盾记录；新版单 JSON 和旧版轨迹数组均执行此检查。模板跟踪帧既可以跳过检测，也可以在检测运行但未关联到目标后继续匹配，因此不要求模板来源与 `detector_ran=false` 绑定。
 
+使用 `python tools/compare_tracking_runs.py --left 运行目录A --right 运行目录B` 比较已记录结果时，逐帧差异也包含 `detector_confidence` 和 `appearance_score`，即使状态与框坐标相同也会报告评分变化；缺失评分 `null` 与实际零分保持区分，这不是检测准确率比较。
+
 ## 文件与来源
 
 - `yolomg_motion/yolo_detector.py`：官方双路网络的 CPU 推理适配。

@@ -31,7 +31,8 @@ def compare_runs(left_path, right_path):
         raise ValueError('Runs identify different source videos')
     left, right = _index(left_rows), _index(right_rows)
     shared = sorted(left.keys() & right.keys())
-    fields = ('state', 'source', 'track_id', 'bbox', 'detector_ran', 'motion_valid', 'detections')
+    fields = ('state', 'source', 'track_id', 'bbox', 'detector_ran', 'motion_valid', 'detections',
+              'detector_confidence', 'appearance_score')
     changes = []
     counts = dict.fromkeys(fields, 0)
     for index in shared:
