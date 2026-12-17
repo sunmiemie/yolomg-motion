@@ -1,5 +1,6 @@
 """Compact/legacy artifact adapters and explicitly requested diagnostics."""
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -69,6 +70,52 @@ def test_audit_report_requires_explicit_path(tmp_path, capsys):
     assert json.loads(report_path.read_text(encoding='utf-8'))['passed']
     assert json.loads(capsys.readouterr().out)['passed']
     assert {p.name for p in run.iterdir()} == {'tracks.json', 'tracked_zoom.mp4'}
+
+
+@pytest.mark.parametrize('name', ['tracks.json', 'summary.json', 'tracked.mp4', 'tracked_zoom.mp4'])
+def test_audit_rejects_report_hard_link_to_artifact(tmp_path, capsys, name):
+    run = _run(tmp_path, layout='legacy')
+    _video(run/'tracked.mp4')
+    artifact = run/name
+    before = artifact.read_bytes()
+    report = tmp_path/'verification.json'
+    os.link(artifact, report)
+
+    with pytest.raises(SystemExit) as error:
+        audit_main(['--run', str(run), '--report', str(report)])
+    assert error.value.code == 2
+    assert '--report must not replace a tracking artifact' in capsys.readouterr().err
+    assert report.samefile(artifact)
+    assert artifact.read_bytes() == before
+
+
+def test_audit_still_reserves_missing_legacy_artifact_paths(tmp_path, capsys):
+    run = _run(tmp_path)
+    report = run/'summary.json'
+    with pytest.raises(SystemExit) as error:
+        audit_main(['--run', str(run), '--report', str(report)])
+    assert error.value.code == 2
+    assert '--report must not replace a tracking artifact' in capsys.readouterr().err
+    assert not report.exists()
+
+
+def test_audit_preserves_previous_report_if_publication_fails(tmp_path, monkeypatch, capsys):
+    run = _run(tmp_path)
+    report = tmp_path/'verification.json'
+    report.write_bytes(b'{}')
+
+    def fail_replace(source, destination):
+        assert Path(destination) == report
+        assert json.loads(Path(source).read_text(encoding='utf-8'))['passed']
+        raise PermissionError('report in use')
+
+    monkeypatch.setattr(os, 'replace', fail_replace)
+    with pytest.raises(SystemExit) as error:
+        audit_main(['--run', str(run), '--report', str(report)])
+    assert error.value.code == 2
+    assert 'report in use' in capsys.readouterr().err
+    assert report.read_bytes() == b'{}'
+    assert not list(tmp_path.glob('.verification.*.tmp'))
 
 
 def test_legacy_metadata_supported_and_present_clean_video_checked(tmp_path):

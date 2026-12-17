@@ -18,7 +18,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
-from yolomg_motion.run_artifacts import read_tracking_run
+from yolomg_motion.run_artifacts import read_tracking_run, write_json_atomic
 
 
 def _number(value):
@@ -280,15 +280,21 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if not args.run.is_dir():
         parser.error(f'Run directory not found: {args.run}')
-    if args.report and args.report.resolve() in {
-            (args.run/name).resolve() for name in ('tracks.json', 'summary.json', 'tracked.mp4', 'tracked_zoom.mp4')}:
-        parser.error('--report must not replace a tracking artifact')
-    report = audit_run(args.run)
-    serialized = json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False)
     if args.report:
-        args.report.parent.mkdir(parents=True, exist_ok=True)
-        args.report.write_text(serialized, encoding='utf-8')
-    print(serialized)
+        destination = args.report.resolve()
+        for name in ('tracks.json', 'summary.json', 'tracked.mp4', 'tracked_zoom.mp4'):
+            artifact = args.run/name
+            # Reserve missing legacy paths too. Resolving paths alone misses hard links.
+            if (destination == artifact.resolve() or
+                    (destination.exists() and artifact.exists() and destination.samefile(artifact))):
+                parser.error('--report must not replace a tracking artifact')
+    report = audit_run(args.run)
+    if args.report:
+        try:
+            write_json_atomic(destination, report)
+        except OSError as exc:
+            parser.error(f'Cannot write --report: {exc}')
+    print(json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False))
     return 0 if report['passed'] else 2
 
 

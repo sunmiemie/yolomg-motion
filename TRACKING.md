@@ -77,6 +77,7 @@ python -m pytest -q
 ```
 
 验收默认只在终端显示结果，不生成额外报告文件。确有诊断需要时可显式传入 `--report` 指定保存路径。
+报告路径不能指向运行目录中的 `tracks.json`、`summary.json`、`tracked.mp4` 或 `tracked_zoom.mp4`，包括这些文件的符号链接和硬链接。更新已有报告时，工具会先写完临时文件再替换，写入或替换失败时保留旧报告。
 
 验收会拒绝 `source="detector"` 却标记 `detector_ran=false` 的矛盾记录；新版单 JSON 和旧版轨迹数组均执行此检查。模板跟踪帧既可以跳过检测，也可以在检测运行但未关联到目标后继续匹配，因此不要求模板来源与 `detector_ran=false` 绑定。
 
