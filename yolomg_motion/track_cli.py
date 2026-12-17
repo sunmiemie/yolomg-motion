@@ -14,6 +14,21 @@ from .run_artifacts import read_tracking_run, write_tracking_run, source_file_id
 from .tracking import Detection, SingleTargetTracker
 
 
+def _zoom_placement(w, h, cw, ch, bounds):
+    """Prefer the usual top right, then move or shrink before hiding the target."""
+    x1, y1, x2, y2 = bounds
+    for scale in (4, 3, 2):
+        pw, ph = cw*scale, ch*scale
+        right, bottom = w-pw-20, h-ph-20
+        # Leave the upper-left status bar clear when moving to the left.
+        for ox, oy in ((right, 52), (right, bottom), (20, bottom), (20, 100)):
+            # Include the title bar and the border in the collision check.
+            start, end = (ox-3, oy-28), (ox+pw+3, oy+ph+3)
+            if end[0] < x1 or start[0] > x2 or end[1] < y1 or start[1] > y2:
+                return scale, ox, oy, start, end
+    return None
+
+
 def draw_result(frame, result, frame_index, fps, zoom=False):
     canvas = frame.copy()
     h, w = canvas.shape[:2]
@@ -34,21 +49,28 @@ def draw_result(frame, result, frame_index, fps, zoom=False):
     lo = (max(0, round(cx-dw/2)), max(0, round(cy-dh/2)))
     hi = (min(w-1, round(cx+dw/2)), min(h-1, round(cy+dh/2)))
     cv2.rectangle(canvas, lo, hi, yellow, 1, cv2.LINE_AA)
-    cv2.putText(canvas, f'UAV {result.track_id}', (lo[0], max(14, lo[1]-6)),
+    label, label_y = f'UAV {result.track_id}', max(14, lo[1]-6)
+    cv2.putText(canvas, label, (lo[0], label_y),
                 cv2.FONT_HERSHEY_SIMPLEX, .43, yellow, 1, cv2.LINE_AA)
     if zoom and w >= 640 and h >= 360:
-        cw, ch = min(96, w), min(54, h)
+        cw, ch = 96, 54
+        (lw, lh), baseline = cv2.getTextSize(label, cv2.FONT_HERSHEY_SIMPLEX, .43, 1)
+        # Protect the padded box, label and antialiased edges.
+        bounds = (lo[0]-2, min(lo[1], label_y-lh)-2,
+                  max(hi[0], lo[0]+lw)+2, max(hi[1], label_y+baseline)+2)
+        placement = _zoom_placement(w, h, cw, ch, bounds)
+        if placement is None:
+            return canvas
+        scale, ox, oy, start, end = placement
         left = int(np.clip(round(cx-cw/2), 0, w-cw))
         top = int(np.clip(round(cy-ch/2), 0, h-ch))
         crop = frame[top:top+ch, left:left+cw]
-        scale = min(4, (w-40)//cw, (h-100)//ch)
         patch = cv2.resize(crop, (cw*scale, ch*scale), interpolation=cv2.INTER_NEAREST)
         p1 = (round((x1-left)*scale)-2, round((y1-top)*scale)-2)
         p2 = (round((x2-left)*scale)+2, round((y2-top)*scale)+2)
         cv2.rectangle(patch, p1, p2, yellow, 1, cv2.LINE_AA)
         ph, pw = patch.shape[:2]
-        ox, oy = w-pw-20, 52
-        cv2.rectangle(canvas, (ox-3, oy-28), (ox+pw+3, oy+ph+3), (25, 25, 25), -1)
+        cv2.rectangle(canvas, start, end, (25, 25, 25), -1)
         canvas[oy:oy+ph, ox:ox+pw] = patch
         cv2.putText(canvas, f'TARGET ZOOM {scale}x', (ox+8, oy-9),
                     cv2.FONT_HERSHEY_SIMPLEX, .48, yellow, 1, cv2.LINE_AA)
